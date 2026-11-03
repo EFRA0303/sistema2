@@ -1,0 +1,85 @@
+# SPA · Gestión de Pacientes — NestJS + Next.js + PostgreSQL (TypeORM)
+# Uso:  docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: spa-db
+    networks:
+      spa:
+        aliases: [db]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-spa}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-spa_dev_password}
+      POSTGRES_DB: ${DB_NAME:-spa_db}
+      TZ: America/La_Paz
+    ports:
+      - "${DB_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-spa} -d ${DB_NAME:-spa_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    container_name: spa-api
+    networks: [spa]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-spa}
+      DB_PASSWORD: ${DB_PASSWORD:-spa_dev_password}
+      DB_NAME: ${DB_NAME:-spa_db}
+      DB_SYNC: ${DB_SYNC:-true}
+      JWT_SECRET: ${JWT_SECRET:-cambiar-este-secreto-en-produccion}
+      JWT_EXPIRES: ${JWT_EXPIRES:-8h}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      CORS_ORIGIN: ${WEB_URL:-http://localhost:3100}
+      UPLOAD_DIR: /app/uploads
+      TZ: America/La_Paz
+    ports:
+      - "${API_PORT:-3101}:3001"
+    volumes:
+      - uploads:/app/uploads
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        # URL de la API tal como la ve el NAVEGADOR del usuario
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3101/api}
+    container_name: spa-web
+    networks: [spa]
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-3100}:3000"
+
+  # Visor de base de datos (opcional): http://localhost:8080
+  adminer:
+    image: adminer:4
+    container_name: spa-adminer
+    networks: [spa]
+    restart: unless-stopped
+    depends_on:
+      - db
+    ports:
+      - "${ADMINER_PORT:-8081}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+
+networks:
+  spa:
+    name: spa-network
+
+volumes:
+  pgdata:
+  uploads:
