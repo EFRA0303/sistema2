@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { Empty, Err } from '@/components/ui';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, money } from '@/lib/format';
+import { Select } from '@/components/Select';
 
 const REPORTS: [string, string, boolean][] = [
   ['patients', 'Pacientes registrados', true], ['patient-status', 'Pacientes activos / inactivos', false], ['evolution', 'Evolución de pacientes (medidas)', true],
   ['sessions', 'Historial de sesiones', true], ['treatments', 'Historial de tratamientos', true], ['photos', 'Fotografías de evolución', true],
-  ['physios', 'Rendimiento de fisioterapeutas', true], ['top-treatments', 'Tratamientos más solicitados', true], ['inventory', 'Inventario crítico', false], ['income', 'Ingresos por notas de venta', true],
+  ['physios', 'Rendimiento de fisioterapeutas', true], ['top-treatments', 'Tratamientos más solicitados', true], ['inventory', 'Inventario crítico', false], ['income', 'Ingresos por recibos de pago', true],
 ];
 const cell = (v: any) => (v == null ? '—' : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && v.length === 10 ? fmtDate(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? fmtDate(v) : String(v));
 
@@ -28,7 +29,7 @@ export default function ReportsPage() {
     <div className="stack">
       <div className="page-head"><div><h1>Reportes</h1><p>Pacientes, evolución, sesiones, rendimiento, inventario e ingresos</p></div></div>
       <div className="card no-print row wrap">
-        <select className="input" style={{ width: 300 }} value={name} onChange={(e) => { setName(e.target.value); setRes(undefined); }}>{REPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <Select className="input" style={{ width: 300 }} value={name} onChange={(e) => { setName(e.target.value); setRes(undefined); }}>{REPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
         {usesDates && <><label className="small muted">Desde</label><input className="input" style={{ width: 160 }} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><label className="small muted">Hasta</label><input className="input" style={{ width: 160 }} type="date" value={to} onChange={(e) => setTo(e.target.value)} /></>}
         <button className="btn primary" onClick={run} disabled={busy}>{busy ? 'Generando…' : 'Generar reporte'}</button>
         {res && <><button className="btn" onClick={csv}>Exportar CSV</button><button className="btn" onClick={() => window.print()}>Imprimir</button></>}
@@ -36,9 +37,9 @@ export default function ReportsPage() {
       <Err msg={err} />
       {res && (
         <div className="card"><div className="row between"><h2>{res.title}</h2><span className="muted small">{res.rows.length} registros</span></div>
-          {total !== null && <p><b>Total cobrado: Bs {total.toLocaleString('es-BO', { minimumFractionDigits: 2 })}</b></p>}
+          {total !== null && <p><b>Total cobrado: {money(total)}</b></p>}
           <div className="table-wrap" style={{ marginTop: 10 }}><table className="t"><thead><tr>{res.columns.map((c: any) => <th key={c.key}>{c.label}</th>)}</tr></thead>
-            <tbody>{res.rows.map((r: any, i: number) => <tr key={i}>{res.columns.map((c: any) => <td key={c.key}>{cell(r[c.key])}</td>)}</tr>)}</tbody></table>
+            <tbody>{res.rows.map((r: any, i: number) => <tr key={i}>{res.columns.map((c: any) => <td key={c.key} className={c.type === 'money' ? 'right' : ''}>{c.type === 'money' ? money(r[c.key]) : cell(r[c.key])}</td>)}</tr>)}</tbody></table>
             {!res.rows.length && <Empty>Sin datos para el período seleccionado</Empty>}</div></div>
       )}
     </div>

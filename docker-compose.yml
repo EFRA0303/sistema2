@@ -1,5 +1,5 @@
 # SPA · Gestión de Pacientes — NestJS + Next.js + PostgreSQL (TypeORM)
-# Uso:  docker compose up --build
+# SPA. Uso:  docker compose up --build
 services:
   db:
     image: postgres:16-alpine
@@ -31,6 +31,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     environment:
       DB_HOST: db
       DB_PORT: 5432
@@ -44,6 +46,13 @@ services:
       CORS_ORIGIN: ${WEB_URL:-http://localhost:3100}
       UPLOAD_DIR: /app/uploads
       TZ: America/La_Paz
+      # Correo (recuperación de contraseña). En desarrollo va a Mailpit; en producción use su SMTP real.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_FROM: ${SMTP_FROM:-SPA <no-responder@spa.local>}
     ports:
       - "${API_PORT:-3101}:3001"
     volumes:
@@ -63,7 +72,18 @@ services:
     ports:
       - "${WEB_PORT:-3100}:3000"
 
-  # Visor de base de datos (opcional): http://localhost:8080
+  # Bandeja de correos de PRUEBA (todo lo que envía el sistema llega aquí, nada sale a internet): http://localhost:8026
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: spa-mailpit
+    networks: [spa]
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_PORT:-8026}:8025"
+    environment:
+      MP_MAX_MESSAGES: 200
+
+  # Visor de base de datos (opcional): http://localhost:8081
   adminer:
     image: adminer:4
     container_name: spa-adminer

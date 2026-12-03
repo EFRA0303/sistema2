@@ -1,22 +1,22 @@
+import { toE164 } from '../common/phone';
 import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import {
   Appointment, Assessment, BodyMeasurement, EmergencyContact, InformedConsent, MedicalRecord, Patient, PatientTreatment,
-  Physiotherapist, Product, Promotion, Role, Session, Treatment, TreatmentPackage, User,
+  Physiotherapist, StaffSchedule, BusinessHours, Product, Promotion, Role, Session, Treatment, TreatmentPackage, User, Company,
 } from '../entities';
 import { MODULES } from '../common/permissions';
 import { InventoryService, SalesService, SEQUENCES_SQL } from './services';
 
 /** Credenciales de PRUEBA. Cambiar/eliminar antes de usar en producción (SEED_ON_START=false). */
-export const TEST_USERS = [
-  { email: 'admin@spa.test', password: 'Admin123*', fullName: 'Administrador del Sistema', role: 'Administrador' },
-  { email: 'gerente@spa.test', password: 'Gerente123*', fullName: 'Gabriela Gerente', role: 'Gerente' },
-  { email: 'recepcion@spa.test', password: 'Recepcion123*', fullName: 'Rosa Recepción', role: 'Recepcionista' },
-  { email: 'fisio1@spa.test', password: 'Fisio123*', fullName: 'Lic. Carla Mendoza', role: 'Fisioterapeuta' },
-  { email: 'fisio2@spa.test', password: 'Fisio123*', fullName: 'Lic. Andrés Rojas', role: 'Fisioterapeuta' },
-  { email: 'auxiliar@spa.test', password: 'Auxiliar123*', fullName: 'Alicia Auxiliar', role: 'Auxiliar' },
-  { email: 'contabilidad@spa.test', password: 'Conta123*', fullName: 'Camilo Contabilidad', role: 'Contabilidad' },
+export const TEST_USERS: { email: string; username: string; password: string; fullName: string; role: string; overrides?: Record<string, Record<string, boolean>> }[] = [
+  { email: 'admin@spa.test', username: 'admin', password: 'Admin123*', fullName: 'Administrador del Sistema', role: 'Administrador' },
+  // Dos recepcionistas con el mismo rol y permisos particulares distintos (ejemplo): Rosa además ve productos; Rita solo gestiona reservas.
+  { email: 'recepcion@spa.test', username: 'recepcion', password: 'Recepcion123*', fullName: 'Rosa Recepción', role: 'Recepcionista', overrides: { inventory: { view: true } } },
+  { email: 'recepcion2@spa.test', username: 'recepcion2', password: 'Recepcion123*', fullName: 'Rita Secretaria', role: 'Recepcionista', overrides: { sales: { view: false, create: false, edit: false }, 'patient-treatments': { create: false, edit: false } } },
+  { email: 'fisio1@spa.test', username: 'fisio1', password: 'Fisio123*', fullName: 'Lic. Carla Mendoza', role: 'Fisioterapeuta' },
+  { email: 'fisio2@spa.test', username: 'fisio2', password: 'Fisio123*', fullName: 'Lic. Andrés Rojas', role: 'Fisioterapeuta' },
 ];
 
 const ALL5 = ['view', 'create', 'edit', 'delete', 'authorize'];
@@ -28,18 +28,13 @@ const everything = Object.fromEntries(Object.keys(MODULES).map((m) => [m, [...AL
 
 export const ROLE_DEFS: { name: string; description: string; permissions: Record<string, string[]> }[] = [
   { name: 'Administrador', description: 'Acceso total', permissions: everything },
-  { name: 'Gerente', description: 'Gestión completa, sin eliminar usuarios', permissions: { ...everything, users: ['view', 'create', 'edit'], audit: ['view'] } },
   { name: 'Recepcionista', description: 'Pacientes, citas y cobros', permissions: P({
       dashboard: 'v', patients: 'vce', files: 'vc', consents: 'vce', assessments: 'v', measurements: 'v', 'patient-treatments': 'vce',
-      sessions: 'v', appointments: 'vce', catalog: 'v', physiotherapists: 'v', sales: 'vce' }) },
+      sessions: 'v', appointments: 'vce', absences: 'vcd', catalog: 'v', physiotherapists: 'v', sales: 'vce' }) },
   { name: 'Fisioterapeuta', description: 'Atención clínica del paciente', permissions: P({
       dashboard: 'v', patients: 've', files: 'vce', consents: 'vce', assessments: 'vce', measurements: 'vce', 'patient-treatments': 've',
-      sessions: 'vce', appointments: 've', catalog: 'v', physiotherapists: 'v', inventory: 'v' }) },
-  { name: 'Auxiliar', description: 'Apoyo en sala: medidas, sesiones e inventario', permissions: P({
-      dashboard: 'v', patients: 'v', files: 'vc', consents: 'v', assessments: 'v', measurements: 'vc', 'patient-treatments': 'v',
-      sessions: 'vc', appointments: 'v', catalog: 'v', inventory: 'vc' }) },
-  { name: 'Contabilidad', description: 'Notas de venta, cobros y reportes', permissions: P({
-      dashboard: 'v', patients: 'v', 'patient-treatments': 'v', catalog: 'v', sales: 'vcea', reports: 'v' }) },
+      sessions: 'vce', appointments: 'vce', absences: '', catalog: 'v', physiotherapists: 'v', inventory: 'v' }) },
+  { name: 'Paciente', description: 'Acceso limitado: solo el portal del paciente (reservar y ver sus citas)', permissions: {} },
 ];
 
 const dstr = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
@@ -51,11 +46,138 @@ export class SeedService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     for (const sql of SEQUENCES_SQL) await this.ds.query(sql);
+    await this.ensureCompany();
+    await this.ensureCodes();
+    await this.ensureUsernames();
+    await this.ensurePhones();
     if (process.env.SEED_ON_START === 'false') return;
-    if ((await this.ds.getRepository(Role).count()) > 0) return;
+    if ((await this.ds.getRepository(Role).count()) > 0) { await this.ensurePatientRole(); await this.ensureAbsenceRoles(); await this.ensureCodes(); return; }
     console.log('Base de datos vacía: cargando datos de prueba…');
     await this.ds.transaction((m) => this.seed(m));
+    await this.ensurePhones();
+    await this.ensureCodes();
     console.log('Datos de prueba cargados.');
+  }
+
+  /**
+   * Recibos de pago: cada pago anterior queda dentro de un recibo. El primer pago de cada compra conserva el RP de la compra
+   * (RP-000012) y los siguientes reciben RP nuevos, en orden de fecha, a continuación de la misma secuencia. Idempotente.
+   */
+  private async ensureReceipts() {
+    const q = (sql: string, a?: any[]) => this.ds.query(sql, a);
+    const rows: any[] = await q(`SELECT p.id, p.nota_venta_id nid, n.numero num, n.paciente_id pid, p.pagado_el at, p.recibido_por_id by
+      FROM pagos p JOIN notas_venta n ON n.id = p.nota_venta_id WHERE p.recibo_id IS NULL ORDER BY p.nota_venta_id, p.pagado_el, p."createdAt", p.id`);
+    if (!rows.length) return;
+    // la secuencia debe quedar por encima de todos los RP ya usados
+    await q(`SELECT setval('secuencia_nota_venta', m) FROM (SELECT GREATEST(COALESCE((SELECT max(substr(numero, 4)::bigint) FROM notas_venta WHERE numero ~ '^RP-[0-9]+$'), 0),
+      COALESCE((SELECT max(substr(numero, 4)::bigint) FROM recibos WHERE numero ~ '^RP-[0-9]+$'), 0)) m) x WHERE m > 0 AND m > (SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM secuencia_nota_venta)`);
+    const put = async (r: any, number: string) => {
+      const [rc] = await q(`INSERT INTO recibos (numero, paciente_id, pagado_el, total, recibido_por_id) VALUES ($1, $2, $3, 0, $4) RETURNING id`, [number, r.pid, r.at, r.by]);
+      await q(`UPDATE pagos SET recibo_id = $1, numero_recibo = $2 WHERE id = $3`, [rc.id, Number(number.slice(3)), r.id]);
+    };
+    const seen = new Set<string>(); const rest: any[] = [];
+    for (const r of rows) {
+      if (!seen.has(r.nid) && /^RP-\d+$/.test(r.num) && !(await q(`SELECT 1 FROM recibos WHERE numero = $1`, [r.num])).length) { seen.add(r.nid); await put(r, r.num); }
+      else { seen.add(r.nid); rest.push(r); }
+    }
+    rest.sort((a, b) => +new Date(a.at) - +new Date(b.at));
+    for (const r of rest) { const [{ n }] = await q(`SELECT nextval('secuencia_nota_venta') n`); await put(r, 'RP-' + String(n).padStart(6, '0')); }
+    await q(`UPDATE recibos rc SET total = COALESCE((SELECT sum(monto) FROM pagos WHERE recibo_id = rc.id), 0) WHERE rc.total = 0`);
+  }
+
+  /** Códigos del catálogo (TRA/PAQ/PRO): se asignan a los registros que aún no tienen, en orden de creación. */
+  private async ensureCodes() {
+    // Contabilidad: N.º de recibo para los pagos anteriores (en orden de fecha) y vínculo compra ↔ recibo de pago
+    const pays: { id: string }[] = await this.ds.query(`SELECT id FROM pagos WHERE numero_recibo IS NULL ORDER BY pagado_el, "createdAt", id`);
+    for (const r of pays) await this.ds.query(`UPDATE pagos SET numero_recibo = nextval('secuencia_recibo') WHERE id = $1`, [r.id]);
+    await this.ensureReceipts();
+    await this.ds.query(`UPDATE tratamientos_paciente tp SET nota_venta_id = nv.id FROM notas_venta nv
+      WHERE tp.nota_venta_id IS NULL AND nv.paciente_id = tp.paciente_id AND abs(extract(epoch FROM (nv."createdAt" - tp."createdAt"))) < 5`);
+    // Promociones anteriores (solo tenían porcentaje): pasan al nuevo formato tipo + valor
+    await this.ds.query(`UPDATE promociones SET valor = porcentaje_descuento WHERE tipo_promocion = 'percent' AND valor = 0 AND porcentaje_descuento > 0`);
+    await this.ds.query(`UPDATE tratamientos SET sesiones = 1 WHERE sesiones <> 1`); // las sesiones ahora se manejan solo en los paquetes
+    // Productos: categorías de la lista (a partir del antiguo texto libre) y código automático PRD
+    const oldCats: { c: string }[] = await this.ds.query(`SELECT DISTINCT btrim(categoria) c FROM productos WHERE categoria_id IS NULL AND categoria IS NOT NULL AND btrim(categoria) <> ''`);
+    for (const { c } of oldCats) {
+      let [cat] = await this.ds.query(`SELECT id FROM categorias_producto WHERE lower(nombre) = lower($1) LIMIT 1`, [c]);
+      if (!cat) [cat] = await this.ds.query(`INSERT INTO categorias_producto (id, codigo, nombre, activo, "createdAt", "updatedAt") VALUES (gen_random_uuid(), 'CPR-' || lpad(nextval('secuencia_codigo_cat_producto')::text, 4, '0'), $1, true, now(), now()) RETURNING id`, [c]);
+      await this.ds.query(`UPDATE productos SET categoria_id = $1 WHERE categoria_id IS NULL AND lower(btrim(categoria)) = lower($2)`, [cat.id, c]);
+    }
+    await this.ds.query(`UPDATE productos SET categoria = NULL WHERE categoria_id IS NOT NULL AND categoria IS NOT NULL`);
+    for (const [table, seq, prefix] of [['productos', 'secuencia_codigo_producto', 'PRD'], ['categorias_producto', 'secuencia_codigo_cat_producto', 'CPR'], ['tratamientos', 'secuencia_codigo_tratamiento', 'TRA'], ['paquetes_tratamiento', 'secuencia_codigo_paquete', 'PAQ'], ['promociones', 'secuencia_codigo_promocion', 'PRO'], ['valoraciones', 'secuencia_codigo_valoracion', 'VAL']]) {
+      const rows: { id: string }[] = await this.ds.query(`SELECT id FROM ${table} WHERE codigo IS NULL ORDER BY "createdAt", id`);
+      for (const r of rows) await this.ds.query(`UPDATE ${table} SET codigo = $1 || '-' || lpad(nextval('${seq}')::text, 4, '0') WHERE id = $2`, [prefix, r.id]);
+    }
+    // Lotes: código automático PRD-0001-L{n}. Los lotes anteriores se renumeran
+    const oldLots: { id: string; pid: string; code: string; lot: string }[] = await this.ds.query(
+      `SELECT b.id, b.producto_id pid, p.codigo code, b.codigo_lote lot FROM lotes_producto b JOIN productos p ON p.id = b.producto_id
+        WHERE p.codigo IS NOT NULL AND b.codigo_lote !~ ('^' || p.codigo || '-L[0-9]+$') ORDER BY b.producto_id, b."createdAt"`);
+    for (const b of oldLots) {
+      const [{ n }] = await this.ds.query(`WITH u AS (UPDATE productos SET contador_lotes = contador_lotes + 1 WHERE id = $1 RETURNING contador_lotes n) SELECT n FROM u`, [b.pid]);
+      await this.ds.query(`UPDATE lotes_producto SET codigo_lote = $1 WHERE id = $2`, [`${b.code}-L${n}`, b.id]);
+    }
+  }
+
+  /** Bases anteriores: asigna el nombre de usuario de prueba a los usuarios de ejemplo que aún no lo tienen. */
+  private async ensureUsernames() {
+    const repo = this.ds.getRepository(User);
+    for (const t of TEST_USERS) {
+      const u = await repo.findOneBy({ email: t.email });
+      if (u && !u.username && !(await repo.findOneBy({ username: t.username }))) await repo.update(u.id, { username: t.username });
+    }
+  }
+
+  /**
+   * Migración idempotente: todo teléfono guardado sin prefijo internacional ("71234567") pasa a E.164 ("+59171234567"),
+   * asumiendo Bolivia. Los que ya son internacionales o no se pueden interpretar se dejan intactos.
+   */
+  private async ensurePhones() {
+    const targets: [string, string[]][] = [
+      ['usuarios', ['telefono']], ['fisioterapeutas', ['telefono']], ['pacientes', ['telefono']], ['contactos_emergencia', ['telefono']],
+      ['empresa', ['telefono1', 'telefono2', 'whatsapp']],
+    ];
+    let changed = 0;
+    for (const [table, cols] of targets) {
+      for (const col of cols) {
+        let rows: { id: string; v: string }[] = [];
+        try { rows = await this.ds.query(`SELECT id, "${col}" AS v FROM "${table}" WHERE "${col}" IS NOT NULL AND "${col}" <> '' AND "${col}" NOT LIKE '+%'`); } catch { continue; }
+        for (const r of rows) {
+          const e = toE164(r.v);
+          if (e) { await this.ds.query(`UPDATE "${table}" SET "${col}" = $1 WHERE id = $2`, [e, r.id]); changed++; }
+        }
+      }
+    }
+    if (changed) console.log(`Teléfonos migrados a formato internacional E.164: ${changed}`);
+  }
+
+  /** Bases anteriores: crea el rol Paciente (portal) si falta. */
+  /** Bases anteriores: añade el módulo «Ausencias» a los roles (una sola vez: la marca es que la clave aún no exista). */
+  private async ensureAbsenceRoles() {
+    const repo = this.ds.getRepository(Role);
+    for (const r of await repo.find()) {
+      const perms = { ...(r.permissions ?? {}) } as Record<string, string[]>;
+      if ('absences' in perms) continue;
+      if (r.name === 'Recepcionista') perms.absences = ['view', 'create', 'delete'];
+      else if (r.name === 'Fisioterapeuta') { perms.absences = []; perms.appointments = [...new Set([...(perms.appointments ?? []), 'view', 'create', 'edit'])]; }
+      else if (r.name === 'Administrador') perms.absences = [...ALL5];
+      else continue;
+      await repo.update(r.id, { permissions: perms });
+    }
+  }
+
+  private async ensurePatientRole() {
+    const repo = this.ds.getRepository(Role);
+    if (!(await repo.findOneBy({ name: 'Paciente' }))) await repo.save(repo.create(ROLE_DEFS.find((r) => r.name === 'Paciente')!));
+  }
+
+  /** Crea la fila de empresa si falta y asegura que Administrador/Gerente puedan gestionarla (bases anteriores). */
+  private async ensureCompany() {
+    const repo = this.ds.getRepository(Company);
+    if ((await repo.count()) === 0) await repo.save(repo.create({}));
+    for (const name of ['Administrador']) {
+      const r = await this.ds.getRepository(Role).findOneBy({ name });
+      if (r && !r.permissions?.company) await this.ds.getRepository(Role).update(r.id, { permissions: { ...r.permissions, company: [...ALL5] } });
+    }
   }
 
   private async seed(m: import('typeorm').EntityManager) {
@@ -64,13 +186,27 @@ export class SeedService implements OnApplicationBootstrap {
     for (const r of ROLE_DEFS) roles[r.name] = await m.save(m.create(Role, r));
     const users: Record<string, User> = {};
     for (const u of TEST_USERS) {
-      users[u.email] = await m.save(m.create(User, { email: u.email, fullName: u.fullName, roleId: roles[u.role].id, passwordHash: await bcrypt.hash(u.password, 10), active: true }));
+      users[u.email] = await m.save(m.create(User, { email: u.email, username: u.username, fullName: u.fullName, roleId: roles[u.role].id, passwordHash: await bcrypt.hash(u.password, 10), active: true, permissionOverrides: u.overrides ?? null }));
     }
     const admin = users['admin@spa.test'];
 
     /* Fisioterapeutas */
     const carla = await m.save(m.create(Physiotherapist, { userId: users['fisio1@spa.test'].id, fullName: 'Lic. Carla Mendoza', specialties: ['Hidrocarboxiterapia', 'Carboxiterapia', 'Drenaje Linfático'], license: 'FT-1021', phone: '70011122' }));
     const andres = await m.save(m.create(Physiotherapist, { userId: users['fisio2@spa.test'].id, fullName: 'Lic. Andrés Rojas', specialties: ['Maderoterapia', 'Presoterapia', 'Electroporador Estético', 'Hidrolipoclasia'], license: 'FT-1187', phone: '70033344' }));
+    // Horario de atención general del spa y feriados de Bolivia (ejemplo editable)
+    await m.save(m.create(BusinessHours, {
+      intervalMinutes: 30,
+      weekly: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: '08:00', end: '19:00' })).concat([{ weekday: 6, start: '08:00', end: '17:00' }]),
+      exceptions: [],
+      holidays: [['Año Nuevo', 1, 1], ['Estado Plurinacional', 1, 22], ['Día del Trabajo', 5, 1], ['Año Nuevo Andino Amazónico', 6, 21], ['Día de la Independencia', 8, 6], ['Día de Todos los Santos', 11, 2], ['Navidad', 12, 25]]
+        .map(([name, month, day]) => ({ type: 'fixed' as const, name: name as string, month: month as number, day: day as number })),
+    }));
+    // Horario habitual de ejemplo: lunes a sábado 08:00–12:30 y 14:00–19:00 (almuerzo en medio)
+    for (const ph of [carla, andres]) for (const wd of [1, 2, 3, 4, 5, 6]) {
+      await m.save(m.create(StaffSchedule, { physiotherapistId: ph.id, weekday: wd, startTime: '08:00', endTime: '12:30' }));
+      await m.save(m.create(StaffSchedule, { physiotherapistId: ph.id, weekday: wd, startTime: '12:30', endTime: '14:00', kind: 'free', breakReason: 'Almuerzo' }));
+      await m.save(m.create(StaffSchedule, { physiotherapistId: ph.id, weekday: wd, startTime: '14:00', endTime: wd === 6 ? '17:00' : '19:00', breakReason: 'Almuerzo' }));
+    }
 
     /* Catálogo */
     const T: Record<string, Treatment> = {};
@@ -93,18 +229,18 @@ export class SeedService implements OnApplicationBootstrap {
 
     /* Inventario */
     const prods: Record<string, Product> = {};
-    for (const [name, unit, minStock, sku] of [['Gas CO2 medicinal', 'litro', 20, 'CO2-MED'], ['Gel conductor', 'frasco', 3, 'GEL-001'], ['Aceite de maderoterapia', 'frasco', 4, 'ACE-001'], ['Solución lipolítica', 'ampolla', 10, 'LIP-001'], ['Ampolla drenante', 'ampolla', 10, 'DRE-001'], ['Guantes descartables', 'par', 50, 'GUA-001']] as [string, string, number, string][]) {
-      prods[name] = await m.save(m.create(Product, { name, unit, minStock, sku }));
+    for (const [name, unit, minStock] of [['Gas CO2 medicinal', 'litro', 20], ['Gel conductor', 'frasco', 3], ['Aceite de maderoterapia', 'frasco', 4], ['Solución lipolítica', 'ampolla', 10], ['Ampolla drenante', 'ampolla', 10], ['Guantes descartables', 'par', 50]] as [string, string, number][]) {
+      prods[name] = await m.save(m.create(Product, { name, unit, minStock, ...(name === 'Aceite de maderoterapia' ? { forSale: true, salePrice: 85 } : name === 'Gel conductor' ? { forSale: true, salePrice: 60 } : {}) }));
     }
-    const stock = (p: string, lot: string, qty: number, exp: string | undefined) => this.inv.addStock(m, { productId: prods[p].id, lotCode: lot, quantity: qty, expiresAt: exp, reason: 'Stock inicial', userId: admin.id });
-    await stock('Gas CO2 medicinal', 'CO2-L1', 120, dstr(400));
-    await stock('Gel conductor', 'GEL-L1', 10, dstr(300));
-    await stock('Aceite de maderoterapia', 'ACE-L1', 3, dstr(250));          // bajo el mínimo
-    await stock('Solución lipolítica', 'LIP-L1', 25, dstr(20));              // por vencer
-    await stock('Solución lipolítica', 'LIP-L2', 40, dstr(400));
-    await stock('Ampolla drenante', 'DRE-OLD', 5, dstr(-10));                // vencido
-    await stock('Ampolla drenante', 'DRE-L2', 30, dstr(200));
-    await stock('Guantes descartables', 'GUA-L1', 300, dstr(500));
+    const stock = (p: string, lot: string, qty: number, exp: string | undefined) => this.inv.addStock(m, { productId: prods[p].id, quantity: qty, expiresAt: exp, reason: 'Stock inicial', userId: admin.id });
+    await stock('Gas CO2 medicinal', 'CO2-2511', 120, dstr(400));
+    await stock('Gel conductor', 'GEL-2601', 10, dstr(300));
+    await stock('Aceite de maderoterapia', 'ACE-2603', 3, dstr(250));          // bajo el mínimo
+    await stock('Solución lipolítica', 'LIP-2610', 25, dstr(20));              // por vencer
+    await stock('Solución lipolítica', 'LIP-2702', 40, dstr(400));
+    await stock('Ampolla drenante', 'DRE-2509', 5, dstr(-10));                // vencido
+    await stock('Ampolla drenante', 'DRE-2606', 30, dstr(200));
+    await stock('Guantes descartables', 'GUA-2604', 300, dstr(500));
 
     /* Helpers de datos clínicos */
     const mkPatient = async (n: number, d: Partial<Patient>) => m.save(m.create(Patient, { code: 'PAC-' + String(n).padStart(6, '0'), ...d } as any));
@@ -176,15 +312,19 @@ export class SeedService implements OnApplicationBootstrap {
 
     /* ── Paciente 5: Rosa (inactiva) ── */
     await mkPatient(5, { firstName: 'Rosa', lastName: 'Choque Apaza', documentId: '3344556 LP', birthDate: '1968-11-18', gender: 'F', phone: '72020202', status: 'inactive', generalNotes: 'Inactiva desde hace 6 meses.' });
-    await m.query(`SELECT setval('patient_code_seq', 5)`);
+    await m.query(`SELECT setval('secuencia_codigo_paciente', 5)`);
 
     /* Distribuye pagos en el tiempo para que el gráfico de ingresos tenga historia */
-    await m.query(`UPDATE payments SET "paidAt" = now() - interval '40 days' WHERE "saleNoteId" = $1 AND amount = 1000`, [n1.id]);
-    await m.query(`UPDATE sale_notes SET "soldOn" = CURRENT_DATE - 50 WHERE id = $1`, [n1.id]);
-    await m.query(`UPDATE payments SET "paidAt" = now() - interval '70 days' WHERE "saleNoteId" = $1`, [n2.id]);
-    await m.query(`UPDATE sale_notes SET "soldOn" = CURRENT_DATE - 70 WHERE id = $1`, [n2.id]);
-    await m.query(`UPDATE payments SET "paidAt" = now() - interval '80 days' WHERE "saleNoteId" = $1`, [n4.id]);
-    await m.query(`UPDATE sale_notes SET "soldOn" = CURRENT_DATE - 83 WHERE id = $1`, [n4.id]);
+    await m.query(`UPDATE pagos SET pagado_el = now() - interval '40 days' WHERE nota_venta_id = $1 AND monto = 1000`, [n1.id]);
+    await m.query(`UPDATE notas_venta SET vendida_el = CURRENT_DATE - 50 WHERE id = $1`, [n1.id]);
+    await m.query(`UPDATE pagos SET pagado_el = now() - interval '70 days' WHERE nota_venta_id = $1`, [n2.id]);
+    await m.query(`UPDATE notas_venta SET vendida_el = CURRENT_DATE - 70 WHERE id = $1`, [n2.id]);
+    await m.query(`UPDATE pagos SET pagado_el = now() - interval '80 days' WHERE nota_venta_id = $1`, [n4.id]);
+    await m.query(`UPDATE notas_venta SET vendida_el = CURRENT_DATE - 83 WHERE id = $1`, [n4.id]);
     void n3;
+
+    /* Cuenta de ejemplo del portal: la primera paciente puede entrar a reservar sus citas */
+    const demo = await m.findOne(Patient, { where: { code: 'PAC-000001' } });
+    if (demo) await m.save(m.create(User, { email: 'paciente@spa.test', username: 'paciente', fullName: `${demo.firstName} ${demo.lastName}`, roleId: roles['Paciente'].id, patientId: demo.id, passwordHash: await bcrypt.hash('Paciente123*', 10), active: true, status: 'active' } as any));
   }
 }

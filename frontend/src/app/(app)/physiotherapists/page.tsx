@@ -1,10 +1,15 @@
 'use client';
+import { StatusMenu, ACTIVE_OPTS } from '@/components/StatusMenu';
+import { PhysioCard, PhysioAvatarButton } from '@/components/PhysioCard';
+import { PhoneText } from '@/components/Phone';
 import { useState } from 'react';
 import { CrudTable } from '@/components/CrudTable';
 import { apptColumns } from '@/components/patient/tabs3';
 import { AppointmentActions } from '@/components/AppointmentActions';
 import { Modal, Pill, Tabs } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { Availability } from '@/components/Availability';
+import { Absences } from '@/components/Absences';
 import { fmtDateTime } from '@/lib/format';
 
 function Detail({ p, onClose }: { p: any; onClose: () => void }) {
@@ -22,20 +27,26 @@ function Detail({ p, onClose }: { p: any; onClose: () => void }) {
 }
 
 export default function PhysioPage() {
-  const [sel, setSel] = useState<any>();
+  const { can } = useAuth();
+  const [sel, setSel] = useState<any>(); const [card, setCard] = useState<any>(); const [rk, setRk] = useState(0); const [view, setView] = useState('list');
   return (
     <div className="stack">
-      <div className="page-head"><div><h1>Fisioterapeutas</h1><p>Especialidades, agenda e historial de atenciones (trazabilidad por sesión)</p></div></div>
-      <CrudTable endpoint="physiotherapists" module="physiotherapists" noun="fisioterapeuta" addLabel="Nuevo fisioterapeuta" searchable
+      <div className="page-head"><div><h1>Fisioterapeutas</h1><p>Especialidades, disponibilidad, agenda e historial de atenciones (trazabilidad por sesión)</p></div></div>
+      <Tabs tabs={[['list', 'Fisioterapeutas'], ['availability', 'Disponibilidad'], ...(can('absences', 'view') ? [['absences', 'Ausencias']] as [string, string][] : [])]} value={view} onChange={setView} />
+      {view === 'availability' ? <Availability /> : view === 'absences' ? <Absences /> : <>
+      <CrudTable endpoint="physiotherapists" module="physiotherapists" noun="fisioterapeuta" addLabel="Nuevo fisioterapeuta" searchable refreshKey={rk}
         fields={[
-          { name: 'fullName', label: 'Nombre completo', required: true }, { name: 'license', label: 'N° de matrícula' }, { name: 'phone', label: 'Teléfono' },
+          { name: 'photo', label: 'Foto de perfil', type: 'photo', avatar: 'physiotherapists', full: true },
+          { name: 'fullName', label: 'Nombre completo', required: true }, { name: 'license', label: 'N° de matrícula' }, { name: 'phone', label: 'Teléfono', type: 'phone' },
           { name: 'userId', label: 'Usuario del sistema', type: 'select', optionsFrom: { endpoint: 'users', label: (u) => `${u.fullName} (${u.email})`, params: { active: true } }, help: 'Permite preseleccionarlo al registrar sesiones' },
-          { name: 'specialties', label: 'Especialidades', type: 'tags', full: true }, { name: 'active', label: 'Estado', type: 'checkbox', placeholder: 'Activo', default: true },
+          { name: 'specialties', label: 'Especialidades', type: 'tags', full: true }, { name: 'bio', label: 'Nota personal · su pasión por la profesión', type: 'textarea', full: true, help: 'Máx. 800 caracteres. El propio fisioterapeuta también puede editarla desde su ficha.' },
         ]}
-        columns={[{ key: 'fullName', label: 'Fisioterapeuta', render: (r) => <b>{r.fullName}</b> }, { key: 's', label: 'Especialidades', render: (r) => r.specialties?.join(', ') || '—' }, { key: 'license', label: 'Matrícula' }, { key: 'phone', label: 'Teléfono' },
-          { key: 'u', label: 'Usuario', render: (r) => r.user?.email ?? '—' }, { key: 'active', label: 'Estado', render: (r) => <Pill value={r.active ? 'ok' : 'mute'} label={r.active ? 'Activo' : 'Inactivo'} /> }]}
+        columns={[{ key: 'fullName', label: 'Fisioterapeuta', render: (r) => <span className="row" style={{ gap: 10 }}><PhysioAvatarButton physio={r} size={36} onOpen={setCard} /><b>{r.fullName}</b></span> }, { key: 's', label: 'Especialidades', render: (r) => r.specialties?.join(', ') || '—' }, { key: 'license', label: 'Matrícula' }, { key: 'phone', label: 'Teléfono', render: (r) => <PhoneText value={r.phone} /> },
+          { key: 'u', label: 'Usuario', render: (r) => r.user?.email ?? '—' }, { key: 'active', label: 'Estado', render: (r) => <StatusMenu endpoint="physiotherapists" row={r} field="active" options={ACTIVE_OPTS()} canEdit={can('physiotherapists', 'edit')} onDone={() => setRk((x) => x + 1)} /> }]}
         rowActions={(r) => <button className="btn link" onClick={() => setSel(r)}>Agenda / historial</button>} />
       {sel && <Detail p={sel} onClose={() => setSel(undefined)} />}
+      {card && <PhysioCard physio={card} onClose={() => setCard(undefined)} onChanged={() => setRk((x) => x + 1)} />}
+      </>}
     </div>
   );
 }

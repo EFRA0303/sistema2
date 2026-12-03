@@ -1,3 +1,4 @@
+import { NombresEnEspanol } from './db-names';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ALL_ENTITIES } from './entities';
@@ -16,6 +17,7 @@ const env = process.env;
       password: env.DB_PASSWORD || 'spa_dev_password',
       database: env.DB_NAME || 'spa_db',
       entities: ALL_ENTITIES,
+      namingStrategy: new NombresEnEspanol(),
       // En desarrollo el esquema se sincroniza desde las entidades.
       // En producción: DB_SYNC=false y usar migraciones de TypeORM.
       synchronize: env.DB_SYNC !== 'false',

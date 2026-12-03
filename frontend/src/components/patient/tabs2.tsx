@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, upload } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -6,6 +7,7 @@ import { L, fmtDate, opts, todayStr } from '@/lib/format';
 import { CrudTable } from '../CrudTable';
 import { AuthImage, Empty, Err, Modal, Pill, openFile } from '../ui';
 import type { TabProps } from './tabs1';
+import { Select } from '@/components/Select';
 
 /* ───── Fotografías de evolución ───── */
 export function PhotosTab({ patientId, reload }: TabProps) {
@@ -46,7 +48,7 @@ export function PhotosTab({ patientId, reload }: TabProps) {
         <form className="card no-print" onSubmit={send}>
           <h3>Subir fotografías</h3>
           <div className="form">
-            <div><label className="f">Etapa</label><select className="input" value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })}>{opts('stage').map((o) => <option key={o.value} value={o.value}>{o.label} del tratamiento</option>)}</select></div>
+            <div><label className="f">Etapa</label><Select className="input" value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })}>{opts('stage').map((o) => <option key={o.value} value={o.value}>{o.label} del tratamiento</option>)}</Select></div>
             <div><label className="f">Zona corporal</label><input className="input" value={form.bodyArea} onChange={(e) => setForm({ ...form, bodyArea: e.target.value })} placeholder="Abdomen, muslo…" /></div>
             <div><label className="f">Fecha</label><input className="input" type="date" value={form.takenAt} onChange={(e) => setForm({ ...form, takenAt: e.target.value })} /></div>
             <div><label className="f">Archivo(s) JPG/PNG/WEBP</label><input ref={fileRef} className="input" type="file" accept="image/jpeg,image/png,image/webp" multiple /></div>
@@ -56,7 +58,7 @@ export function PhotosTab({ patientId, reload }: TabProps) {
         </form>
       )}
       <div className="row between wrap">
-        <div className="row"><select className="input" style={{ width: 'auto' }} value={stageF} onChange={(e) => setStageF(e.target.value)}><option value="">Todas las etapas</option>{opts('stage').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <div className="row"><Select className="input" style={{ width: 'auto' }} value={stageF} onChange={(e) => setStageF(e.target.value)}><option value="">Todas las etapas</option>{opts('stage').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
           <span className="small muted">Seleccione 2 fotos para compararlas</span></div>
         <button className="btn primary" disabled={sel.length !== 2} onClick={() => setCmp(true)}>Comparar seleccionadas ({sel.length}/2)</button>
       </div>
@@ -68,7 +70,7 @@ export function PhotosTab({ patientId, reload }: TabProps) {
               <div key={p.id} className={'photo' + (sel.includes(p.id) ? ' sel' : '')} onClick={() => toggle(p.id)}>
                 <AuthImage id={p.id} alt={p.title} />
                 <div><b>{fmtDate(p.takenAt)}</b>{p.bodyArea ? ` · ${p.bodyArea}` : ''}
-                  <div className="row between no-print"><button className="btn link" onClick={(e) => { e.stopPropagation(); setView(p); }}>Ver</button>{can('files', 'delete') && <button className="btn link" style={{ color: 'var(--bad)' }} onClick={(e) => { e.stopPropagation(); del(p); }}>Borrar</button>}</div></div>
+                  <div className="row between no-print"><button className="btn link" onClick={(e) => { e.stopPropagation(); setView(p); }}>Ver</button>{can('files', 'delete') && <button className="btn link icon-del" title="Eliminar" aria-label="Eliminar" onClick={(e) => { e.stopPropagation(); del(p); }}><Icon name="trash" size={16} /></button>}</div></div>
               </div>
             ))}
           </div>
@@ -131,7 +133,7 @@ export function DocumentsTab({ patientId, reload }: TabProps) {
             <tbody>{docs.map((d) => (
               <tr key={d.id}><td><b>{d.title}</b></td><td>{d.originalName}</td><td>{fmtDate(d.takenAt)}</td><td>{Math.round(d.size / 1024)} KB</td>
                 <td className="right nowrap"><button className="btn link" onClick={() => openFile(d.id)}>Abrir</button>
-                  {can('files', 'delete') && <button className="btn link" style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm('¿Eliminar documento?')) { await api(`/patient-files/${d.id}`, { method: 'DELETE' }); load(); reload(); } }}>Eliminar</button>}</td></tr>
+                  {can('files', 'delete') && <button className="btn link icon-del" title="Eliminar" aria-label="Eliminar" onClick={async () => { if (confirm('¿Eliminar documento?')) { await api(`/patient-files/${d.id}`, { method: 'DELETE' }); load(); reload(); } }}><Icon name="trash" size={16} /></button>}</td></tr>
             ))}</tbody></table>{!docs.length && <Empty>Sin documentos adjuntos</Empty>}</div>
         </div>
       )}

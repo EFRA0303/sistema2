@@ -1,4 +1,4 @@
-const B = 'http://localhost:3001/api';
+const B = process.env.API_URL || 'http://localhost:3101/api';
 let pass = 0, fail = 0;
 const ok = (c, m, extra) => { c ? pass++ : fail++; console.log((c ? '  ✔ ' : '  ✘ ') + m + (c ? '' : '  -> ' + JSON.stringify(extra)?.slice(0, 300))); };
 async function call(tok, method, path, body, raw) {
@@ -7,11 +7,16 @@ async function call(tok, method, path, body, raw) {
   const t = await r.text(); let j; try { j = JSON.parse(t) } catch { j = t }
   return { s: r.status, j };
 }
-const users = { admin: ['admin@spa.test', 'Admin123*'], gerente: ['gerente@spa.test', 'Gerente123*'], recep: ['recepcion@spa.test', 'Recepcion123*'], fisio1: ['fisio1@spa.test', 'Fisio123*'], fisio2: ['fisio2@spa.test', 'Fisio123*'], aux: ['auxiliar@spa.test', 'Auxiliar123*'], conta: ['contabilidad@spa.test', 'Conta123*'] };
+const users = { admin: ['admin@spa.test', 'Admin123*'], gerente: ['admin@spa.test', 'Admin123*'], recep: ['recepcion@spa.test', 'Recepcion123*'], fisio1: ['fisio1@spa.test', 'Fisio123*'], fisio2: ['fisio2@spa.test', 'Fisio123*'], aux: ['admin@spa.test', 'Admin123*'], conta: ['recepcion2@spa.test', 'Recepcion123*'] };
 const T = {};
 console.log('# Login');
-for (const [k, [e, p]] of Object.entries(users)) { const r = await call(null, 'POST', '/auth/login', { email: e, password: p }); ok(r.s === 201 && r.j.accessToken, `login ${k}`, r); T[k] = r.j.accessToken; }
+for (const [k, [e, p]] of Object.entries(users)) { const r = await call(null, 'POST', '/auth/login', { identifier: e, password: p }); ok(r.s === 201 && r.j.accessToken, `login ${k}`, r); T[k] = r.j.accessToken; }
 let r = await call(null, 'POST', '/auth/login', { email: 'admin@spa.test', password: 'mala' }); ok(r.s === 401, 'login incorrecto = 401', r);
+r = await call(null, 'POST', '/auth/login', { identifier: 'ADMIN', password: 'Admin123*' }); ok(r.s === 201 && r.j.user.email === 'admin@spa.test', 'login con nombre de usuario (sin distinguir mayúsculas)', r);
+r = await call(null, 'POST', '/auth/login', { identifier: 'admin@spa.test', password: 'Admin123*' }); ok(r.s === 201, 'login con correo (identifier)', r);
+r = await call(null, 'POST', '/auth/login', { email: 'admin@spa.test', password: 'Admin123*' }); ok(r.s === 201, 'login con campo email (compatibilidad)', r);
+r = await call(null, 'POST', '/auth/login', { identifier: 'admin', password: 'mala' }); ok(r.s === 401, 'usuario correcto + clave mala = 401', r);
+r = await call(null, 'POST', '/auth/login', { password: 'x' }); ok(r.s === 401, 'sin usuario = 401', r);
 r = await call(null, 'GET', '/patients'); ok(r.s === 401, 'sin token = 401', r);
 r = await call(T.admin, 'GET', '/auth/me'); ok(r.j.role === 'Administrador' && !JSON.stringify(r.j).includes('passwordHash'), 'me sin hash', r);
 

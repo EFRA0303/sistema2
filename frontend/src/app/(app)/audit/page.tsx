@@ -17,7 +17,7 @@ export default function AuditPage() {
           { key: 'entity', label: 'Módulo' }, { key: 'entityId', label: 'Registro', render: (r) => <span className="small muted">{r.entityId?.slice(0, 8) ?? '—'}</span> }, { key: 'ip', label: 'IP' },
         ]}
         rowActions={(r) => (r.detail ? <button className="btn link" onClick={() => setSel(r)}>Detalle</button> : null)} />
-      {sel && <Modal title="Detalle del evento" onClose={() => setSel(undefined)} wide><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, background: '#faf8f3', padding: 12, borderRadius: 8 }}>{JSON.stringify(sel.detail, null, 2)}</pre></Modal>}
+      {sel && <Modal title="Detalle del evento" onClose={() => setSel(undefined)} wide><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, background: 'var(--surface-soft)', padding: 12, borderRadius: 8 }}>{JSON.stringify(sel.detail, null, 2)}</pre></Modal>}
     </div>
   );
 }

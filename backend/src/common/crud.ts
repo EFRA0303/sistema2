@@ -13,11 +13,15 @@ export interface CrudOptions {
   relations?: string[];
   /** campos de búsqueda de texto (?search=) */
   search?: string[];
+  /** búsqueda por número de código: «6», «000006» o «PAC-6» encuentran PAC-000006 (si no hay coincidencia, búsqueda normal) */
+  codeSearch?: { field: string; prefix: string; pad: number };
   /** filtros por igualdad (?campo=valor) */
   filters?: string[];
   dateField?: string;                       // ?from= & ?to=
   order?: Record<string, 'ASC' | 'DESC'>;
   exclude?: Array<'create' | 'update' | 'delete'>;
+  /** validación antes de eliminar (lanzar excepción para impedirlo) */
+  beforeRemove?: (row: any, ctx: { manager: EntityManager }) => Promise<void> | void;
   /** transforma/valida el cuerpo antes de guardar */
   prepare?: (body: any, ctx: { mode: 'create' | 'update'; manager: EntityManager; existing?: any; user: any }) => Promise<any> | any;
 }
@@ -55,6 +59,13 @@ export function CrudController(route: string, entity: any, opts: CrudOptions) {
           combos = next;
         }
         where = combos.map((c) => ({ ...base, ...c }));
+      }
+      const cs = opts.codeSearch; const m = cs && term.match(new RegExp(`^(?:${cs.prefix}[\\s-]*)?(\\d{1,${cs.pad}})$`, 'i'));
+      if (cs && m) {
+        const code = `${cs.prefix}-${m[1].padStart(cs.pad, '0')}`;
+        const byCode = await this.repo.findAndCount({ where: { ...base, [cs.field]: code }, relations: opts.relations, order: opts.order as any, skip: 0, take: limit });
+        if (byCode[1] > 0) return { data: byCode[0], total: byCode[1], page: 1, limit };
+        if (/^pac/i.test(term)) return { data: [], total: 0, page, limit };
       }
       const [data, total] = await this.repo.findAndCount({
         where, relations: opts.relations, order: opts.order as any, skip: (page - 1) * limit, take: limit,
@@ -98,6 +109,7 @@ export function CrudController(route: string, entity: any, opts: CrudOptions) {
 
     async remove(id: string) {
       const row = await this.get(id);
+      if (opts.beforeRemove) await opts.beforeRemove(row, { manager: this.repo.manager });
       if (this.repo.metadata.deleteDateColumn) await this.repo.softRemove(row);
       else await this.repo.remove(row);
       return { ok: true };

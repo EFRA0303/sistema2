@@ -4,7 +4,19 @@ import { AuthGuard } from '@nestjs/passport';
 import { PERM_KEY } from './decorators';
 
 @Injectable()
-export class JwtAuthGuard extends AuthGuard('jwt') {}
+export class JwtAuthGuard extends AuthGuard('jwt') {
+  /** Rutas que puede usar una cuenta de paciente: su portal, su sesión/perfil, presencia y su foto. Todo lo demás se rechaza. */
+  private static PATIENT_OK = [/^\/(api\/)?portal(\/|$)/, /^\/(api\/)?auth(\/|$)/, /^\/(api\/)?presence(\/|$)/, /^\/(api\/)?avatars\/(my|users|physiotherapists)(\/|$)/];
+  async canActivate(ctx: ExecutionContext) {
+    const ok = (await super.canActivate(ctx)) as boolean;
+    const req = ctx.switchToHttp().getRequest();
+    if (ok && req.user?.role === 'Paciente') {
+      const path = String(req.originalUrl ?? req.url).split('?')[0];
+      if (!JwtAuthGuard.PATIENT_OK.some((r) => r.test(path))) throw new ForbiddenException('Su cuenta de paciente solo puede usar el portal');
+    }
+    return ok;
+  }
+}
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {

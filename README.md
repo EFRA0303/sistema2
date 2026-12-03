@@ -1,4 +1,12 @@
-# SPA · Sistema web de Gestión Integral de Pacientes
+# SPA-nuevo · Sistema web de Gestión Integral de Pacientes
+
+> Sistema de gestión del spa. Corre en los puertos web 3100, API 3101, Adminer 8081 y PostgreSQL 5442.
+
+## Novedades
+
+- **Login rediseñado** (portada con efectos, tarjeta de acceso, mostrar/ocultar contraseña).
+- **Empresa y login** (menú Administración): el administrador cambia nombre, subtítulo, eslogan, textos del login, descripción, logo, portada y fondo del panel. Las imágenes (JPG/PNG/WEBP) se convierten a **WEBP** al guardar y se ven al instante en el login y el menú. Incluye vista previa en vivo.
+- Nuevo permiso **«Empresa y apariencia del login»** en la matriz de roles (por defecto: Administrador y Gerente).
 
 Sistema centrado en el **paciente**: cada módulo (citas, tratamientos, inventario, ventas, usuarios) existe para apoyar el seguimiento clínico-estético del paciente dentro del SPA.
 
@@ -28,12 +36,11 @@ Para detener: `docker compose down` · Para borrar también los datos: `docker c
 | Rol | Correo | Contraseña |
 |---|---|---|
 | Administrador | `admin@spa.test` | `Admin123*` |
-| Gerente | `gerente@spa.test` | `Gerente123*` |
 | Recepcionista | `recepcion@spa.test` | `Recepcion123*` |
 | Fisioterapeuta (Carla Mendoza) | `fisio1@spa.test` | `Fisio123*` |
 | Fisioterapeuta (Andrés Rojas) | `fisio2@spa.test` | `Fisio123*` |
-| Auxiliar | `auxiliar@spa.test` | `Auxiliar123*` |
-| Contabilidad | `contabilidad@spa.test` | `Conta123*` |
+| Recepcionista (2.ª, permisos distintos: solo reservas) | `recepcion2@spa.test` | `Recepcion123*` |
+| Paciente (portal) | `paciente@spa.test` | `Paciente123*` |
 
 ### Base de datos PostgreSQL
 
@@ -110,3 +117,16 @@ La prueba crea datos; para repetirla limpie la base con `docker compose down -v 
 - HTTPS / reverse proxy y respaldos de la base y del volumen `uploads`.
 - Validación por DTO (`class-validator`) en los endpoints CRUD genéricos y límite de intentos de login.
 - Firma digital del consentimiento (hoy se marca como firmado y puede adjuntarse el documento escaneado).
+
+## Recuperación de contraseña (¿Olvidaste tu contraseña?)
+
+1. En el login, **¿Olvidaste tu contraseña?** → se escribe el correo o nombre de usuario.
+2. El sistema envía un **código de 6 dígitos** al correo registrado (vence en 10 min, máx. 5 intentos, 3 códigos cada 15 min, 60 s entre envíos).
+3. Con el código correcto recibe un **JWT de recuperación** (10 min, firmado con otra clave, no sirve como sesión) y define la nueva contraseña (un solo uso).
+
+**Pruebas con Mailpit:** todos los correos que envía el sistema llegan a la bandeja de pruebas http://localhost:8026 (no salen a internet).
+En producción configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` y `SMTP_FROM` (ver `.env.example`).
+
+
+## Base de datos en español
+Tablas y columnas están en español (ver `docs/NOMBRES_BD.md`); la API y la pantalla no cambian. Las bases existentes se migran solas al iniciar.

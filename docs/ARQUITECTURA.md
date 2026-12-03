@@ -3,7 +3,7 @@
 ## Capas
 
 ```
-Next.js (web, :3000)  ──HTTP/JSON + JWT──▶  NestJS (API, :3001/api)  ──TypeORM──▶  PostgreSQL (:5432)
+Next.js (web, :3100)  ──HTTP/JSON + JWT──▶  NestJS (API, :3101/api)  ──TypeORM──▶  PostgreSQL (:5442 host / 5432 Docker)
                                                   └── volumen /app/uploads (fotos y documentos)
 ```
 
@@ -47,6 +47,7 @@ Módulos de permiso: `dashboard, patients, files, consents, assessments, measure
 | `SessionProduct` | FK session, product, batch | Productos usados en la sesión; anular la sesión repone el stock |
 | `SaleNote` / `Payment` | FK patient / saleNote | Comprobante interno NV-000001; total = subtotal − descuento; pagado/saldo/estado se recalculan en cada pago; no admite sobrepago; anticipo / parcial / total |
 | `User` / `Role` | FK role | Permisos por rol en JSON; un usuario inactivo pierde el acceso de inmediato |
+| `Company` (company) | fila única | Identidad del negocio y textos/imágenes del login; imágenes guardadas como WEBP en `uploads/company`; `GET /company/public` y `GET /company/asset/:kind` son públicos (los usa el login), el resto requiere `company:view/edit` |
 | `AuditLog` | — | Acción, usuario, módulo, registro, IP y detalle (diff antes/después) |
 
 ## Alertas (calculadas en tiempo real, `GET /api/alerts`)

@@ -22,7 +22,7 @@ export class AuditInterceptor implements NestInterceptor {
     const url: string = req.originalUrl || req.url;
     const isMut = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
     const isView = req.method === 'GET' && /\/patients\/[0-9a-f-]{36}\/expediente/.test(url);
-    if ((!isMut && !isView) || url.includes('/auth/')) return next.handle();
+    if ((!isMut && !isView) || url.includes('/auth/') || url.includes('/presence')) return next.handle(); // el latido de presencia no es una acción auditable
 
     return next.handle().pipe(
       tap((res) => {
